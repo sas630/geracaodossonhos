@@ -2,8 +2,10 @@
 
 ## Product intent & audience
 
-- App usa Supabase como banco de dados, com personas, sessões, conversas e autenticação de usuários (aparenta ser um app de chat/interação com IA).
-- Usuário considera migrar o projeto do Bolt para o Lovable; ainda é incerto se a migração será definitiva ou se usará ambas as ferramentas.
+- App de roleplay/chat interativo com IA, em português, com suporte a múltiplos provedores de IA.
+- Estrutura: menu lateral com Configurações (aba IA), Início/Cenários, criação de roleplays com cenários e personas.
+- Configurações de IA permitem escolher provedor (incluindo opção Personalizado) e salvar credenciais por usuário.
+- Suporte a Google Gemini como provedor nativo (opção "Google Gemini (Grátis)") com URL base e modelo pré-preenchidos; usuário fornece a própria chave.
 
 ## Brand personality & voice
 
@@ -11,18 +13,19 @@
 
 ## Visual design & UX direction
 
-- Stack inferida: Vite + React, JSX, Tailwind CSS, hooks React, ícones lucide-react, alias `@/` para `src/`.
-- Projeto usa Supabase (banco + auth) e possivelmente uma API de IA via chave externa.
+- Tela de configuração de IA: seletor de provedor em formato de cartões; instruções contextuais aparecem automaticamente ao selecionar Gemini (guia para criar chave no Google AI Studio).
+- Fluxo de validação padrão: botão "Testar Conexão" antes de salvar; feedback de sucesso/erro na tela.
+- Fluxo de jogo: escolher cenário → escolher/criar persona → "Iniciar Jogo" → chat.
 
 ## Decisions, constraints & rationale
 
-- Migração recomendada via GitHub (conectar repo no Bolt, importar no Lovable); download de arquivos serve apenas como backup.
-- Dados e logins ficam no Supabase criado pelo Bolt — não viajam com o código; no Lovable, reconectar o **mesmo projeto Supabase** para preservar tabelas e contas.
-- Chaves de API/segredos não são exportadas com o código; precisam ser reconfiguradas no Lovable.
-- Após migração, pode ser necessário autorizar o novo endereço do app no Supabase (redirect de auth).
-- Manter o projeto original no Bolt intacto até validar o app no Lovable (login, sessões, mensagens).
+- Backend: Supabase (banco + auth) com personas, sessões e conversas.
+- IA: integração via API compatível com OpenAI; provedor configurável pelo usuário (URL base, chave, modelo). Gemini usa endpoint `generativelanguage.googleapis.com/v1beta/openai` com modelo `gemini-2.0-flash`.
+- Chaves de API do usuário são inseridas via Configurações e armazenadas de forma segura; nunca versioná-las no código.
+- Migração Bolt → Lovable recomendada via GitHub; reconectar o mesmo projeto Supabase e reconfigurar segredos; manter projeto original no Bolt até validar login, sessões e mensagens no novo ambiente.
+- Cota do Gemini: ~1.500 mensagens/dia por chave; usuário pode trocar a chave em Configurações quando atingir o limite.
 
 ## Open questions & assumptions
 
-- A migração para o Lovable será definitiva ou o usuário manterá os dois ambientes? (afeta a recomendação sobre o banco de dados)
-- Suposição: o app depende de uma chave de API de IA externa — confirmar qual serviço.
+- Migração para o Lovable será definitiva ou manterá ambos os ambientes? (afeta recomendações sobre o banco)
+- Suposição: usuário já possui ou criará chaves Gemini próprias; confirmar se deseja fallback para outros provedores.
