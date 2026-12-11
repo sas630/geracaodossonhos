@@ -57,7 +57,7 @@ export interface ChatSession {
   updated_at: string;
 }
 
-export type AIProvider = 'ollama' | 'openrouter' | 'groq' | 'custom';
+export type AIProvider = 'ollama' | 'openrouter' | 'groq' | 'gemini' | 'custom';
 
 export interface AIConfig {
   provider: AIProvider;

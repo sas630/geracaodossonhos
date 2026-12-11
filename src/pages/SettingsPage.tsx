@@ -38,6 +38,15 @@ const PROVIDER_INFO: Record<AIProvider, { icon: typeof HardDrive; description: s
       { id: 'gemma2-9b-it', label: 'Gemma 2 9B (Grátis)', hint: 'Equilibrado' },
     ],
   },
+  gemini: {
+    icon: Zap,
+    description: 'Google AI Studio. 1.500 mensagens gratuitas por dia com uma chave do Google.',
+    signupUrl: 'https://aistudio.google.com/apikey',
+    models: [
+      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Grátis)', hint: 'Rápido e equilibrado' },
+      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Grátis)', hint: 'Mais recente' },
+    ],
+  },
   custom: {
     icon: PlugZap,
     description: 'Configure manualmente qualquer API compatível com OpenAI.',
@@ -145,7 +154,7 @@ export default function SettingsPage() {
   };
 
   const currentInfo = PROVIDER_INFO[config.provider];
-  const isCloud = config.provider === 'openrouter' || config.provider === 'groq';
+  const isCloud = config.provider === 'openrouter' || config.provider === 'groq' || config.provider === 'gemini';
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden">

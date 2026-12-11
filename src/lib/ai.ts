@@ -6,6 +6,7 @@ export const PROVIDER_DEFAULTS: Record<AIProvider, { baseUrl: string; apiKey: st
   ollama: { baseUrl: 'http://localhost:11434/v1', apiKey: 'ollama', model: 'qwen2.5:3b', label: 'Ollama (Local)' },
   openrouter: { baseUrl: 'https://openrouter.ai/api/v1', apiKey: '', model: 'meta-llama/llama-3.1-8b-instruct:free', label: 'OpenRouter (Nuvem)' },
   groq: { baseUrl: 'https://api.groq.com/openai/v1', apiKey: '', model: 'llama-3.3-70b-versatile', label: 'Groq (Nuvem)' },
+  gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', apiKey: '', model: 'gemini-2.0-flash', label: 'Google Gemini (Grátis)' },
   custom: { baseUrl: '', apiKey: '', model: '', label: 'Personalizado' },
 };
 
