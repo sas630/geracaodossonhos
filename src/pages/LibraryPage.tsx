@@ -10,7 +10,7 @@ import {
   Flame,
   Clock,
 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseConfigured } from '@/lib/supabase';
 import type { Scenario } from '@/lib/types';
 
 interface LibraryPageProps {
@@ -26,6 +26,10 @@ export default function LibraryPage({ onEditScenario, onStartChat }: LibraryPage
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const fetchScenarios = async () => {
+    if (!supabaseConfigured) {
+      setLoading(false);
+      return;
+    }
     const { data, error } = await supabase
       .from('scenarios')
       .select('*')
@@ -40,7 +44,9 @@ export default function LibraryPage({ onEditScenario, onStartChat }: LibraryPage
 
   const handleDelete = async (id: string) => {
     setDeleting(id);
-    await supabase.from('scenarios').delete().eq('id', id);
+    if (supabaseConfigured) {
+      await supabase.from('scenarios').delete().eq('id', id);
+    }
     setScenarios((s) => s.filter((sc) => sc.id !== id));
     setOpenMenu(null);
     setDeleting(null);

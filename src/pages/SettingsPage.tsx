@@ -43,8 +43,8 @@ const PROVIDER_INFO: Record<AIProvider, { icon: typeof HardDrive; description: s
     description: 'Google AI Studio. 1.500 mensagens gratuitas por dia com uma chave do Google.',
     signupUrl: 'https://aistudio.google.com/apikey',
     models: [
-      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Grátis)', hint: 'Rápido e equilibrado' },
-      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Grátis)', hint: 'Mais recente' },
+      { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Grátis)', hint: 'Mais recente' },
+      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Grátis)', hint: 'Alternativa' },
     ],
   },
   custom: {

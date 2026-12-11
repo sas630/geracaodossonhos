@@ -4,7 +4,7 @@ import {
   ChevronDown, Trash2, RefreshCw, Flame, Plus, MapPin, Package, Mic,
   MessageSquare, BookMarked, Wand2, GitBranch,
 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseConfigured } from '@/lib/supabase';
 import type { ChatSession, ChatMessage, Scenario, Persona } from '@/lib/types';
 import ChatInputBar, { type InputMode } from '@/components/ChatInputBar';
 import { compilePrompt, getAIConfig, streamAIResponse } from '@/lib/ai';
@@ -109,6 +109,7 @@ export default function ChatPage({ session: initialSession, onBack, onBranch }: 
   }, [messages, streamText]);
 
   useEffect(() => {
+    if (!supabaseConfigured) return;
     const load = async () => {
       const [msgRes, personasRes] = await Promise.all([
         supabase.from('messages').select('*').eq('session_id', session.id).order('created_at'),
@@ -131,6 +132,7 @@ export default function ChatPage({ session: initialSession, onBack, onBranch }: 
 
   // Auto-save notes with debounce
   useEffect(() => {
+    if (!supabaseConfigured) return;
     if (notesTimer.current) clearTimeout(notesTimer.current);
     if (notes === ((session.current_context as Record<string, unknown>)?.notes as string ?? '')) return;
     setNotesSaving(true);
@@ -146,20 +148,32 @@ export default function ChatPage({ session: initialSession, onBack, onBranch }: 
     if (loading) return;
 
     const msgType = mode === 'instruction' ? 'instruction' : mode === 'narrative' ? 'narrative' : 'message';
-    const { data: userMsgData } = await supabase.from('messages').insert({
+    let userMsgData: ChatMessage | null = null;
+    if (supabaseConfigured) {
+      const { data } = await supabase.from('messages').insert({
+        session_id: session.id,
+        role: 'user',
+        content: text,
+        type: msgType,
+      }).select().maybeSingle();
+      userMsgData = data as ChatMessage | null;
+    }
+
+    const localUserMsg: ChatMessage = userMsgData ?? {
+      id: `local-${Date.now()}`,
       session_id: session.id,
       role: 'user',
       content: text,
       type: msgType,
-    }).select().maybeSingle();
-
-    if (userMsgData) setMessages((prev) => [...prev, userMsgData as ChatMessage]);
+      created_at: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, localUserMsg]);
     setLoading(true);
     setStreamText('');
 
     const config = getAIConfig();
     const effectiveNsfw = nsfw || config.globalNsfw;
-    const allMessages = [...messages, (userMsgData ?? { role: 'user', content: text, type: msgType }) as ChatMessage];
+    const allMessages = [...messages, localUserMsg];
     const prompt = compilePrompt(scenario, persona, allMessages, effectiveNsfw);
 
     abortRef.current = new AbortController();
@@ -177,33 +191,51 @@ export default function ChatPage({ session: initialSession, onBack, onBranch }: 
     setLoading(false);
 
     if (fullText) {
-      const { data: aiData } = await supabase.from('messages').insert({
+      let aiMsg: ChatMessage | null = null;
+      if (supabaseConfigured) {
+        const { data } = await supabase.from('messages').insert({
+          session_id: session.id,
+          role: 'assistant',
+          content: fullText,
+          type: 'message',
+        }).select().maybeSingle();
+        aiMsg = data as ChatMessage | null;
+      }
+      const localAiMsg: ChatMessage = aiMsg ?? {
+        id: `local-ai-${Date.now()}`,
         session_id: session.id,
         role: 'assistant',
         content: fullText,
         type: 'message',
-      }).select().maybeSingle();
-      if (aiData) setMessages((prev) => [...prev, aiData as ChatMessage]);
+        created_at: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, localAiMsg]);
 
       // Auto-update session title from first user message
-      const updatePayload: Record<string, unknown> = { updated_at: new Date().toISOString() };
-      if (messages.length === 0 && text.length > 0) {
-        const title = text.length > 40 ? text.slice(0, 40) + '...' : text;
-        updatePayload.title = title;
-        setSession((s) => ({ ...s, title }));
+      if (supabaseConfigured) {
+        const updatePayload: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        if (messages.length === 0 && text.length > 0) {
+          const title = text.length > 40 ? text.slice(0, 40) + '...' : text;
+          updatePayload.title = title;
+          setSession((s) => ({ ...s, title }));
+        }
+        await supabase.from('chat_sessions').update(updatePayload).eq('id', session.id);
       }
-      await supabase.from('chat_sessions').update(updatePayload).eq('id', session.id);
     }
   }, [loading, messages, session, scenario, persona, nsfw]);
 
   const setPersonaForSession = async (p: Persona | null) => {
     setPersona(p);
-    await supabase.from('chat_sessions').update({ persona_id: p?.id ?? null }).eq('id', session.id);
+    if (supabaseConfigured) {
+      await supabase.from('chat_sessions').update({ persona_id: p?.id ?? null }).eq('id', session.id);
+    }
     setSession({ ...session, persona_id: p?.id ?? null });
   };
 
   const clearMessages = async () => {
-    await supabase.from('messages').delete().eq('session_id', session.id);
+    if (supabaseConfigured) {
+      await supabase.from('messages').delete().eq('session_id', session.id);
+    }
     setMessages([]);
   };
 
@@ -482,7 +514,9 @@ export default function ChatPage({ session: initialSession, onBack, onBranch }: 
                     onClick={async () => {
                       const v = !nsfw;
                       setNsfw(v);
-                      await supabase.from('chat_sessions').update({ nsfw: v }).eq('id', session.id);
+                      if (supabaseConfigured) {
+                        await supabase.from('chat_sessions').update({ nsfw: v }).eq('id', session.id);
+                      }
                     }}
                     className={`relative w-10 h-5.5 rounded-full transition-colors flex-shrink-0 ${nsfw ? 'bg-amber-500' : 'bg-zinc-700'}`}
                   >

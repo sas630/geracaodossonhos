@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Plus, MessageSquare, Trash2, Flame, Clock, Play, BookOpen } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseConfigured } from '@/lib/supabase';
 import type { ChatSession, Scenario } from '@/lib/types';
 
 interface SessionsPageProps {
@@ -15,6 +15,11 @@ export default function SessionsPage({ onOpenSession, onNewSession, refreshKey }
   const [loading, setLoading] = useState(true);
 
   const fetchSessions = async () => {
+    if (!supabaseConfigured) {
+      setSessions([]);
+      setLoading(false);
+      return;
+    }
     const { data } = await supabase
       .from('chat_sessions')
       .select('*')
@@ -37,7 +42,9 @@ export default function SessionsPage({ onOpenSession, onNewSession, refreshKey }
   useEffect(() => { fetchSessions(); }, [refreshKey]);
 
   const handleDelete = async (id: string) => {
-    await supabase.from('chat_sessions').delete().eq('id', id);
+    if (supabaseConfigured) {
+      await supabase.from('chat_sessions').delete().eq('id', id);
+    }
     setSessions((s) => s.filter((se) => se.id !== id));
   };
 

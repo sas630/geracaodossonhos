@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X, BookOpen, Sparkles, Flame, User, Image } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseConfigured } from '@/lib/supabase';
 import type { Scenario, ChatSession, Persona } from '@/lib/types';
 
 interface NewSessionModalProps {
@@ -25,6 +25,22 @@ export default function NewSessionModal({ scenarios, personas, onClose, onCreate
       (selectedScenario ? scenarios.find((s) => s.id === selectedScenario)?.title ?? 'Nova Sessão' : 'Nova Sessão');
     setSaving(true);
     setError(null);
+
+    if (!supabaseConfigured) {
+      onCreated({
+        id: `local-${Date.now()}`,
+        user_id: '',
+        title: finalTitle,
+        scenario_id: selectedScenario,
+        persona_id: selectedPersona,
+        nsfw,
+        current_context: {},
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      setSaving(false);
+      return;
+    }
 
     const { data, error: err } = await supabase
       .from('chat_sessions')

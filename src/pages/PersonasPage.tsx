@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Plus, Pencil, Trash2, User, X, Save } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseConfigured } from '@/lib/supabase';
 import type { Persona } from '@/lib/types';
 
 export default function PersonasPage() {
@@ -12,6 +12,11 @@ export default function PersonasPage() {
   const [error, setError] = useState<string | null>(null);
 
   const fetch = async () => {
+    if (!supabaseConfigured) {
+      setPersonas([]);
+      setLoading(false);
+      return;
+    }
     const { data } = await supabase.from('personas').select('*').order('created_at', { ascending: false });
     if (data) setPersonas(data as Persona[]);
     setLoading(false);
@@ -37,9 +42,24 @@ export default function PersonasPage() {
     setError(null);
 
     if (editTarget === 'new') {
+      if (!supabaseConfigured) {
+        setPersonas((prev) => [
+          { id: `local-${Date.now()}`, user_id: '', name: form.name, description: form.description, created_at: new Date().toISOString() },
+          ...prev,
+        ]);
+        setSaving(false);
+        setEditTarget(null);
+        return;
+      }
       const { error: err } = await supabase.from('personas').insert({ name: form.name, description: form.description });
       if (err) { setError(err.message); setSaving(false); return; }
     } else if (editTarget) {
+      if (!supabaseConfigured) {
+        setPersonas((prev) => prev.map((pe) => (pe.id === (editTarget as Persona).id ? { ...pe, name: form.name, description: form.description } : pe)));
+        setSaving(false);
+        setEditTarget(null);
+        return;
+      }
       const { error: err } = await supabase.from('personas').update({ name: form.name, description: form.description }).eq('id', (editTarget as Persona).id);
       if (err) { setError(err.message); setSaving(false); return; }
     }
@@ -50,7 +70,9 @@ export default function PersonasPage() {
   };
 
   const handleDelete = async (id: string) => {
-    await supabase.from('personas').delete().eq('id', id);
+    if (supabaseConfigured) {
+      await supabase.from('personas').delete().eq('id', id);
+    }
     setPersonas((p) => p.filter((pe) => pe.id !== id));
   };
 

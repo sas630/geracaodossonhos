@@ -3,7 +3,7 @@ import {
   X, Plus, Trash2, Save, Flame, BookOpen, ChevronDown, ChevronRight,
   Image, FileText, Settings2, User, MapPin, Package, Mic,
 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseConfigured } from '@/lib/supabase';
 import type { Scenario, Character } from '@/lib/types';
 
 interface ScenarioEditorProps {
@@ -169,7 +169,15 @@ export default function ScenarioEditor({ scenario, onClose, onSaved }: ScenarioE
     };
 
     let result;
-    if (scenario) {
+    if (!supabaseConfigured) {
+      result = {
+        ...payload,
+        id: scenario?.id ?? `local-${Date.now()}`,
+        user_id: '',
+        created_at: scenario?.created_at ?? new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+    } else if (scenario) {
       const { data, error: err } = await supabase.from('scenarios').update(payload).eq('id', scenario.id).select().maybeSingle();
       if (err) { setError(err.message); setSaving(false); return; }
       result = data;

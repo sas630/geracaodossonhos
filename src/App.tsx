@@ -12,7 +12,7 @@ import ChatPage from '@/pages/ChatPage';
 import ScenarioEditor from '@/pages/ScenarioEditor';
 import NewSessionModal from '@/components/NewSessionModal';
 import type { Scenario, ChatSession, Persona } from '@/lib/types';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseConfigured } from '@/lib/supabase';
 
 function AppShell() {
   const { loading, user } = useAuth();
@@ -26,11 +26,13 @@ function AppShell() {
   const [sessionsKey, setSessionsKey] = useState(0);
 
   const loadScenarios = async () => {
+    if (!supabaseConfigured) return;
     const { data } = await supabase.from('scenarios').select('*').order('updated_at', { ascending: false });
     if (data) setScenarios(data as Scenario[]);
   };
 
   const loadPersonas = async () => {
+    if (!supabaseConfigured) return;
     const { data } = await supabase.from('personas').select('*').order('created_at', { ascending: false });
     if (data) setPersonas(data as Persona[]);
   };
@@ -50,7 +52,7 @@ function AppShell() {
     );
   }
 
-  if (!user) return <AuthPage />;
+  if (!user && supabaseConfigured) return <AuthPage />;
 
   // Active chat: sidebar stays but collapsed, full-width chat on the right
   if (activeSession) {
@@ -69,6 +71,7 @@ function AppShell() {
             session={activeSession}
             onBack={() => { setActiveSession(null); setPage('sessions'); }}
             onBranch={async (fromMessageId) => {
+              if (!supabaseConfigured) return;
               const { data: newSession } = await supabase.from('chat_sessions').insert({
                 title: activeSession.title,
                 scenario_id: activeSession.scenario_id,
@@ -113,6 +116,7 @@ function AppShell() {
   }
 
   const handleStartChat = async (scenario: Scenario) => {
+    if (!supabaseConfigured) return;
     const { data } = await supabase.from('chat_sessions').insert({
       title: scenario.title,
       scenario_id: scenario.id,
