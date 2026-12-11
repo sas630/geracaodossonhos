@@ -3,7 +3,7 @@ import {
   Save, PlugZap, Eye, EyeOff, CheckCircle2, AlertCircle,
   Cloud, HardDrive, ExternalLink, Sliders, Shield, Zap,
 } from 'lucide-react';
-import { getAIConfig, saveAIConfig, DEFAULT_CONFIG, PROVIDER_DEFAULTS } from '@/lib/ai';
+import { getAIConfig, saveAIConfig, parseApiKeys, DEFAULT_CONFIG, PROVIDER_DEFAULTS } from '@/lib/ai';
 import type { AIConfig, AIProvider } from '@/lib/types';
 
 const PROVIDER_INFO: Record<AIProvider, { icon: typeof HardDrive; description: string; signupUrl?: string; models: { id: string; label: string; hint: string }[] }> = {
@@ -26,6 +26,8 @@ const PROVIDER_INFO: Record<AIProvider, { icon: typeof HardDrive; description: s
       { id: 'meta-llama/llama-3.1-8b-instruct:free', label: 'Llama 3.1 8B (Grátis)', hint: 'Rápido' },
       { id: 'google/gemma-2-9b-it:free', label: 'Gemma 2 9B (Grátis)', hint: 'Qualidade' },
       { id: 'mistralai/mistral-7b-instruct:free', label: 'Mistral 7B (Grátis)', hint: 'Versátil' },
+      { id: 'deepseek/deepseek-chat:free', label: 'DeepSeek Chat (Grátis)', hint: 'Conversa' },
+      { id: 'qwen/qwen-2-7b-instruct:free', label: 'Qwen 2 7B (Grátis)', hint: 'Multilíngue' },
     ],
   },
   groq: {
@@ -36,15 +38,19 @@ const PROVIDER_INFO: Record<AIProvider, { icon: typeof HardDrive; description: s
       { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B (Grátis)', hint: 'Melhor qualidade' },
       { id: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B (Grátis, rápido)', hint: 'Muito rápido' },
       { id: 'gemma2-9b-it', label: 'Gemma 2 9B (Grátis)', hint: 'Equilibrado' },
+      { id: 'llama-3.2-90b-text-preview', label: 'Llama 3.2 90B (Grátis)', hint: 'Grande' },
+      { id: 'mixtral-8x7b-32768', label: 'Mixtral 8x7B (Grátis)', hint: 'Versátil' },
     ],
   },
   gemini: {
     icon: Zap,
-    description: 'Google AI Studio. 1.500 mensagens gratuitas por dia com uma chave do Google.',
+    description: 'Google AI Studio. 1.500 mensagens gratuitas por dia por chave. Você pode colar várias chaves (uma por linha) para multiplicar a cota.',
     signupUrl: 'https://aistudio.google.com/apikey',
     models: [
       { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Grátis)', hint: 'Mais recente' },
-      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Grátis)', hint: 'Alternativa' },
+      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Grátis)', hint: 'Estável' },
+      { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite (Grátis)', hint: 'Mais leve e rápido' },
+      { id: 'gemini-2.0-flash-lite', label: 'Gemini 2.0 Flash Lite (Grátis)', hint: 'Econômico' },
     ],
   },
   custom: {
@@ -101,53 +107,78 @@ export default function SettingsPage() {
       setTesting(false);
       return;
     }
-    if (config.provider !== 'ollama' && !config.apiKey.trim()) {
+    if (config.provider !== 'ollama' && parseApiKeys(config.apiKey).length === 0) {
       setTestResult('error');
       setTestMsg('A chave de API está vazia. Cole sua chave antes de testar.');
       setTesting(false);
       return;
     }
 
+    const keys = config.provider === 'ollama' ? ['ollama'] : parseApiKeys(config.apiKey);
+    const url = `${config.baseUrl.replace(/\/$/, '')}/chat/completions`;
+
     try {
-      const url = `${config.baseUrl.replace(/\/$/, '')}/chat/completions`;
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey}`,
-      };
-      if (config.provider === 'openrouter') {
-        headers['HTTP-Referer'] = window.location.origin;
-        headers['X-Title'] = 'Geração dos Sonhos';
+      let lastError = 'Erro desconhecido';
+
+      for (let i = 0; i < keys.length; i++) {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${keys[i]}`,
+        };
+        if (config.provider === 'openrouter') {
+          headers['HTTP-Referer'] = window.location.origin;
+          headers['X-Title'] = 'Geração dos Sonhos';
+        }
+
+        try {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              model: config.model,
+              messages: [{ role: 'user', content: 'Diga apenas: "ok"' }],
+              max_tokens: 10,
+              stream: false,
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
+
+          if (!res.ok) {
+            const txt = await res.text().catch(() => '');
+            lastError = `HTTP ${res.status}: ${txt || res.statusText}`;
+            continue; // try the next key
+          }
+
+          const json = await res.json();
+          const content = json.choices?.[0]?.message?.content;
+          setTestResult('ok');
+          setTestMsg(
+            keys.length > 1
+              ? `Conectado com a chave ${i + 1} de ${keys.length} — modelo respondeu: "${content ?? 'ok'}"`
+              : content ? `Conectado — modelo respondeu: "${content}"` : 'Conexão bem-sucedida!',
+          );
+          setTesting(false);
+          return;
+        } catch (err: unknown) {
+          lastError = (err as Error).message ?? 'Erro desconhecido';
+          if ((err as Error).name === 'AbortError') break;
+        }
       }
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          model: config.model,
-          messages: [{ role: 'user', content: 'Diga apenas: "ok"' }],
-          max_tokens: 10,
-          stream: false,
-        }),
-        signal: AbortSignal.timeout(15000),
-      });
-
-      if (!res.ok) {
-        const txt = await res.text().catch(() => '');
-        throw new Error(`HTTP ${res.status}: ${txt || res.statusText}`);
-      }
-
-      const json = await res.json();
-      const content = json.choices?.[0]?.message?.content;
-      setTestResult('ok');
-      setTestMsg(content ? `Conectado — modelo respondeu: "${content}"` : 'Conexão bem-sucedida!');
-    } catch (err: unknown) {
       setTestResult('error');
-      const msg = (err as Error).message ?? 'Erro desconhecido';
+      const msg = lastError;
       if (config.provider === 'ollama' && (msg.includes('Failed to fetch') || msg.includes('CORS'))) {
         setTestMsg('Não foi possível conectar ao Ollama. Veja as instruções de CORS abaixo.');
       } else {
-        setTestMsg(msg);
+        setTestMsg(
+          keys.length > 1
+            ? `Nenhuma das ${keys.length} chaves funcionou. Último erro: ${msg}`
+            : msg,
+        );
       }
+    } catch (err: unknown) {
+      setTestResult('error');
+      setTestMsg((err as Error).message ?? 'Erro desconhecido');
     }
 
     setTesting(false);
@@ -222,26 +253,32 @@ export default function SettingsPage() {
               </div>
 
               <div>
-                <label className="block text-sm text-zinc-400 mb-1.5">Chave de API</label>
+                <label className="block text-sm text-zinc-400 mb-1.5">
+                  Chaves de API {config.provider === 'ollama' ? '' : '(uma por linha)'}
+                </label>
                 <div className="relative">
-                  <input
-                    type={showKey ? 'text' : 'password'}
-                    value={config.apiKey}
+                  <textarea
+                    value={showKey ? config.apiKey : config.apiKey.split(/\r?\n/).map((k) => k ? '•'.repeat(Math.min(k.length, 24)) : '').join('\n')}
                     onChange={(e) => setConfig({ ...config, apiKey: e.target.value })}
-                    placeholder={config.provider === 'ollama' ? 'ollama' : 'Cole sua chave de API aqui'}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3 pr-12 text-white placeholder-zinc-600 focus:outline-none focus:border-purple-500 transition-colors text-sm"
+                    readOnly={!showKey}
+                    onFocus={(e) => { if (!showKey) { setShowKey(true); e.currentTarget.select(); } }}
+                    placeholder={config.provider === 'ollama' ? 'ollama' : 'Cole suas chaves aqui, uma por linha:\nAIzaSy...\nAIzaSy...'}
+                    rows={3}
+                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-4 py-3 pr-12 text-white placeholder-zinc-600 focus:outline-none focus:border-purple-500 transition-colors text-sm font-mono resize-y"
                   />
                   <button
                     type="button"
                     onClick={() => setShowKey((s) => !s)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors"
+                    className="absolute right-3 top-3 text-zinc-500 hover:text-zinc-300 transition-colors"
                   >
                     {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
                 {config.provider !== 'ollama' && (
                   <p className="text-xs text-zinc-600 mt-1.5">
-                    Sua chave fica salva apenas neste navegador. Não é enviada para nenhum servidor além do provedor.
+                    {parseApiKeys(config.apiKey).length > 1
+                      ? `${parseApiKeys(config.apiKey).length} chaves configuradas — o app troca automaticamente quando uma bate a cota ou falha.`
+                      : 'Sua chave fica salva apenas neste navegador. Você pode colar várias chaves (uma por linha) para o app trocar sozinho quando uma bater a cota.'}
                   </p>
                 )}
               </div>

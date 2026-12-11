@@ -108,6 +108,28 @@ export function compilePrompt(
   return { messages };
 }
 
+const RETRYABLE_STATUS = new Set([401, 403, 408, 429, 500, 502, 503, 504]);
+
+export function parseApiKeys(raw: string): string[] {
+  return raw
+    .split(/\r?\n/)
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
+function friendlyError(status: number, detail: string): string {
+  if (status === 429) {
+    return `Cota da chave atingida (HTTP 429). O app tentou as outras chaves. Detalhe: ${detail}`;
+  }
+  if (status === 503) {
+    return `Modelo sobrecarregado no momento (HTTP 503). Tente novamente em alguns instantes ou escolha outro modelo na lista. Detalhe: ${detail}`;
+  }
+  if (status === 401 || status === 403) {
+    return `Chave de API inválida ou sem permissão (HTTP ${status}). Confira a chave. Detalhe: ${detail}`;
+  }
+  return `Erro da IA (HTTP ${status}): ${detail}`;
+}
+
 export async function streamAIResponse(
   config: AIConfig,
   prompt: CompiledPrompt,
@@ -116,69 +138,90 @@ export async function streamAIResponse(
 ): Promise<string> {
   const url = `${config.baseUrl.replace(/\/$/, '')}/chat/completions`;
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${config.apiKey}`,
-  };
+  // The apiKey field holds one key per line; requests rotate through them
+  // when a key is rate-limited, invalid, or the model is overloaded.
+  const keys = parseApiKeys(config.apiKey);
+  if (keys.length === 0) keys.push('');
 
-  // OpenRouter requires these headers
-  if (config.provider === 'openrouter') {
-    headers['HTTP-Referer'] = window.location.origin;
-    headers['X-Title'] = 'Geração dos Sonhos';
-  }
+  let lastError: Error | null = null;
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model: config.model,
-      messages: prompt.messages,
-      stream: true,
-      temperature: config.temperature,
-      top_p: config.topP,
-      max_tokens: 600,
-    }),
-    signal,
-  });
+  for (let i = 0; i < keys.length; i++) {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${keys[i]}`,
+    };
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(`Erro da IA (${response.status}): ${errText || response.statusText}`);
-  }
+    // OpenRouter requires these headers
+    if (config.provider === 'openrouter') {
+      headers['HTTP-Referer'] = window.location.origin;
+      headers['X-Title'] = 'Geração dos Sonhos';
+    }
 
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('Sem corpo de resposta da IA');
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: config.model,
+          messages: prompt.messages,
+          stream: true,
+          temperature: config.temperature,
+          top_p: config.topP,
+          max_tokens: 600,
+        }),
+        signal,
+      });
+    } catch (err: unknown) {
+      if ((err as Error).name === 'AbortError') throw err;
+      lastError = new Error(`Falha de conexão com a IA: ${(err as Error).message}`);
+      continue;
+    }
 
-  const decoder = new TextDecoder();
-  let fullText = '';
-  let buffer = '';
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      lastError = new Error(friendlyError(response.status, errText || response.statusText));
+      if (!RETRYABLE_STATUS.has(response.status)) throw lastError;
+      continue; // try the next key
+    }
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('Sem corpo de resposta da IA');
 
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
+    const decoder = new TextDecoder();
+    let fullText = '';
+    let buffer = '';
 
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || !trimmed.startsWith('data:')) continue;
-      const data = trimmed.slice(5).trim();
-      if (data === '[DONE]') continue;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
 
-      try {
-        const json = JSON.parse(data);
-        const delta = json.choices?.[0]?.delta?.content;
-        if (delta) {
-          fullText += delta;
-          onChunk(delta);
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data:')) continue;
+        const data = trimmed.slice(5).trim();
+        if (data === '[DONE]') continue;
+
+        try {
+          const json = JSON.parse(data);
+          const delta = json.choices?.[0]?.delta?.content;
+          if (delta) {
+            fullText += delta;
+            onChunk(delta);
+          }
+        } catch {
+          // skip malformed chunks
         }
-      } catch {
-        // skip malformed chunks
       }
     }
+
+    return fullText;
   }
 
-  return fullText;
+  const prefix = keys.length > 1 ? `Todas as ${keys.length} chaves falharam. ` : '';
+  throw new Error(`${prefix}${lastError?.message ?? 'Erro ao conectar com a IA'}`);
 }
