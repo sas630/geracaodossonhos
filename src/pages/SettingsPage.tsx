@@ -114,33 +114,36 @@ export default function SettingsPage() {
       return;
     }
 
-    const keys = config.provider === 'ollama' ? ['ollama'] : parseApiKeys(config.apiKey);
-    const url = `${config.baseUrl.replace(/\/$/, '')}/chat/completions`;
+    const keys = config.provider === 'ollama' ? [''] : parseApiKeys(config.apiKey);
 
     try {
       let lastError = 'Erro desconhecido';
 
       for (let i = 0; i < keys.length; i++) {
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${keys[i]}`,
-        };
-        if (config.provider === 'openrouter') {
-          headers['HTTP-Referer'] = window.location.origin;
-          headers['X-Title'] = 'Geração dos Sonhos';
-        }
-
         try {
-          const res = await fetch(url, {
+          const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+          const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+          if (!supabaseUrl || !anonKey) {
+            setTestResult('error');
+            setTestMsg('Servidor de IA não configurado. Recarregue a página para restaurar a conexão.');
+            setTesting(false);
+            return;
+          }
+          const res = await fetch(`${supabaseUrl.replace(/\/$/, '')}/functions/v1/ai-proxy`, {
             method: 'POST',
-            headers,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${anonKey}`,
+            },
             body: JSON.stringify({
+              baseUrl: config.baseUrl,
+              apiKey: keys[i],
               model: config.model,
               messages: [{ role: 'user', content: 'Diga apenas: "ok"' }],
               max_tokens: 10,
               stream: false,
             }),
-            signal: AbortSignal.timeout(15000),
+            signal: AbortSignal.timeout(20000),
           });
 
           if (!res.ok) {
@@ -210,7 +213,9 @@ export default function SettingsPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
-              {(Object.keys(PROVIDER_INFO) as AIProvider[]).map((provider) => {
+              {(Object.keys(PROVIDER_INFO) as AIProvider[])
+                .filter((provider) => provider !== 'ollama')
+                .map((provider) => {
                 const info = PROVIDER_INFO[provider];
                 const Icon = info.icon;
                 const isActive = config.provider === provider;
@@ -402,45 +407,6 @@ export default function SettingsPage() {
                   Abrir site para pegar a chave
                 </a>
               )}
-            </div>
-          )}
-
-          {/* Ollama CORS Instructions */}
-          {config.provider === 'ollama' && (
-            <div className="bg-amber-950/20 border border-amber-800/30 rounded-2xl p-5 space-y-3">
-              <h3 className="text-amber-400 font-medium text-sm flex items-center gap-2">
-                <AlertCircle className="w-4 h-4" />
-                Configurando o Ollama para acesso remoto (CORS)
-              </h3>
-              <p className="text-zinc-400 text-sm leading-relaxed">
-                Como o app roda num endereço web e o Ollama está no seu PC, o navegador bloqueia a conexão por padrão (CORS). Você precisa permitir conexões externas no Ollama:
-              </p>
-              <ol className="space-y-2.5 text-zinc-400 text-sm">
-                <li className="flex gap-2">
-                  <span className="text-amber-400 font-mono font-bold flex-shrink-0">1.</span>
-                  <div>
-                    <p>Feche o Ollama se estiver rodando (clique no ícone na bandeja e saia).</p>
-                  </div>
-                </li>
-                <li className="flex gap-2">
-                  <span className="text-amber-400 font-mono font-bold flex-shrink-0">2.</span>
-                  <div>
-                    <p>Abra um terminal e rode o Ollama com a variável de ambiente:</p>
-                    <div className="mt-1.5 space-y-1">
-                      <p className="text-zinc-500 text-xs">Windows (PowerShell):</p>
-                      <code className="block text-zinc-300 bg-zinc-800 px-3 py-1.5 rounded-lg text-xs">$env:OLLAMA_ORIGINS="*"; ollama serve</code>
-                      <p className="text-zinc-500 text-xs mt-1.5">Mac/Linux:</p>
-                      <code className="block text-zinc-300 bg-zinc-800 px-3 py-1.5 rounded-lg text-xs">OLLAMA_ORIGINS="*" ollama serve</code>
-                    </div>
-                  </div>
-                </li>
-                <li className="flex gap-2">
-                  <span className="text-amber-400 font-mono font-bold flex-shrink-0">3.</span>
-                  <div>
-                    <p>Deixe o terminal aberto enquanto usa o app. Volte aqui e clique em "Testar Conexão".</p>
-                  </div>
-                </li>
-              </ol>
             </div>
           )}
 

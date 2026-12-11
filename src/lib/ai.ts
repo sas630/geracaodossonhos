@@ -11,8 +11,8 @@ export const PROVIDER_DEFAULTS: Record<AIProvider, { baseUrl: string; apiKey: st
 };
 
 export const DEFAULT_CONFIG: AIConfig = {
-  provider: 'ollama',
-  ...PROVIDER_DEFAULTS.ollama,
+  provider: 'gemini',
+  ...PROVIDER_DEFAULTS.gemini,
   temperature: 0.8,
   topP: 0.9,
   globalNsfw: false,
@@ -26,6 +26,17 @@ export function getAIConfig(): AIConfig {
       // Migrate old configs without provider field
       if (!parsed.provider) {
         return { ...DEFAULT_CONFIG, ...parsed, provider: 'custom' };
+      }
+      // Migrate old default (Ollama local): it cannot work from a web app
+      if (parsed.provider === 'ollama') {
+        return {
+          ...DEFAULT_CONFIG,
+          ...parsed,
+          provider: 'gemini',
+          baseUrl: PROVIDER_DEFAULTS.gemini.baseUrl,
+          model: PROVIDER_DEFAULTS.gemini.model,
+          apiKey: parsed.apiKey === 'ollama' ? '' : parsed.apiKey,
+        };
       }
       return { ...DEFAULT_CONFIG, ...parsed };
     }
@@ -117,6 +128,26 @@ export function parseApiKeys(raw: string): string[] {
     .filter(Boolean);
 }
 
+function proxyUrl(): string {
+  const base = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+  if (!base) throw new Error('Servidor de IA não configurado (Supabase ausente).');
+  return `${base.replace(/\/$/, '')}/functions/v1/ai-proxy`;
+}
+
+async function proxyChat(payload: Record<string, unknown>, key: string, signal?: AbortSignal): Promise<Response> {
+  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (!anonKey) throw new Error('Servidor de IA não configurado (Supabase ausente).');
+  return fetch(proxyUrl(), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${anonKey}`,
+    },
+    body: JSON.stringify({ ...payload, apiKey: key }),
+    signal,
+  });
+}
+
 function friendlyError(status: number, detail: string): string {
   if (status === 429) {
     return `Cota da chave atingida (HTTP 429). O app tentou as outras chaves. Detalhe: ${detail}`;
@@ -136,8 +167,6 @@ export async function streamAIResponse(
   onChunk: (text: string) => void,
   signal?: AbortSignal,
 ): Promise<string> {
-  const url = `${config.baseUrl.replace(/\/$/, '')}/chat/completions`;
-
   // The apiKey field holds one key per line; requests rotate through them
   // when a key is rate-limited, invalid, or the model is overloaded.
   const keys = parseApiKeys(config.apiKey);
@@ -146,32 +175,28 @@ export async function streamAIResponse(
   let lastError: Error | null = null;
 
   for (let i = 0; i < keys.length; i++) {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${keys[i]}`,
-    };
-
     // OpenRouter requires these headers
+    const extraHeaders: Record<string, string> = {};
     if (config.provider === 'openrouter') {
-      headers['HTTP-Referer'] = window.location.origin;
-      headers['X-Title'] = 'Geração dos Sonhos';
+      extraHeaders['HTTP-Referer'] = window.location.origin;
+      extraHeaders['X-Title'] = 'Geração dos Sonhos';
     }
 
     let response: Response;
     try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
+      response = await proxyChat(
+        {
+          baseUrl: config.baseUrl,
           model: config.model,
           messages: prompt.messages,
           stream: true,
           temperature: config.temperature,
           top_p: config.topP,
           max_tokens: 600,
-        }),
+        },
+        keys[i],
         signal,
-      });
+      );
     } catch (err: unknown) {
       if ((err as Error).name === 'AbortError') throw err;
       lastError = new Error(`Falha de conexão com a IA: ${(err as Error).message}`);
